@@ -1,0 +1,68 @@
+/*
+Overlay for Gamer (Streamlabs)
+Copyright (C) 2026 Overlay for Gamer Contributors
+
+SPDX-License-Identifier: GPL-2.0-or-later
+
+This program is free software; you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation; either version 2 of the License, or
+(at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+GNU General Public License for more details.
+
+You should have received a copy of the GNU General Public License along
+with this program. If not, see <https://www.gnu.org/licenses/>
+*/
+
+// The plugin draws straight onto OBS's canvas, so the alpha it leaves in a
+// separate texture is not usable. The overlay is therefore drawn once on black
+// and once on white, and the real alpha is recovered from the difference:
+//   black = color * a            white = color * a + (1 - a)
+// Output is straight (non-premultiplied) alpha, which is what the "Default"
+// composite mode of the Streamlabs Spout2 source expects.
+
+uniform float4x4 ViewProj;
+uniform texture2d image;    // drawn on black
+uniform texture2d on_white; // drawn on white
+
+sampler_state point_sampler {
+	Filter   = Point;
+	AddressU = Clamp;
+	AddressV = Clamp;
+};
+
+struct VertData {
+	float4 pos : POSITION;
+	float2 uv  : TEXCOORD0;
+};
+
+VertData VSDefault(VertData v)
+{
+	VertData o;
+	o.pos = mul(float4(v.pos.xyz, 1.0), ViewProj);
+	o.uv = v.uv;
+	return o;
+}
+
+float4 PSRecover(VertData v) : TARGET
+{
+	float3 b = image.Sample(point_sampler, v.uv).rgb;
+	float3 w = on_white.Sample(point_sampler, v.uv).rgb;
+	float a = saturate(1.0 - dot(w - b, float3(1.0, 1.0, 1.0)) / 3.0);
+	if (a < 0.002)
+		return float4(0.0, 0.0, 0.0, 0.0);
+	return float4(saturate(b / a), a);
+}
+
+technique Draw
+{
+	pass
+	{
+		vertex_shader = VSDefault(v);
+		pixel_shader  = PSRecover(v);
+	}
+}

@@ -1,0 +1,38 @@
+﻿Third-party software included in Overlay for Gamer (Streamlabs)
+================================================================
+
+The full licence texts are in this folder.
+
+OBS Studio 33.0.3 (obs.dll, libobs-d3d11.dll, libobs-winrt.dll, w32-pthreads.dll,
+data/libobs)                                    GPL-2.0-or-later (obs-studio/)
+    Unmodified files of the official release.
+    https://github.com/obsproject/obs-studio/tree/33.0.3
+    It contains jansson (MIT), json11 (MIT), BLAKE2 (CC0) and others;
+    w32-pthreads is LGPL-2.1.
+
+FFmpeg 8.1.2 (avcodec-62.dll, avformat-62.dll, avutil-60.dll, swscale-9.dll,
+swresample-6.dll)                               GPL-3.0-or-later (GPL-3.0.txt)
+x264 (libx264-164.dll)                          GPL-2.0-or-later
+libsrt 1.5.2 (srt.dll)                          MPL-2.0
+librist (librist.dll)                           BSD-2-Clause
+zlib 1.3.1 (zlib.dll)                           zlib licence
+    Built by the OBS project. Source code, patches and build scripts:
+    https://github.com/obsproject/obs-deps/tree/2026-10-23
+    FFmpeg also contains libaom, SVT-AV1, libvpx, Opus, LAME, Ogg, Theora and
+    Vorbis; srt and librist contain Mbed TLS. See obs-deps/.
+
+Spout2 SDK 2.007.018 (inside the exe)           BSD-2-Clause (Spout2.txt)
+    https://github.com/leadedge/Spout2
+
+SDL 3 (inside overlay-for-gamer.dll)            zlib licence (SDL3.txt)
+    https://github.com/libsdl-org/SDL
+nanosvg (inside overlay-for-gamer.dll)          zlib licence (nanosvg.txt)
+    https://github.com/memononen/nanosvg
+stb_truetype (inside overlay-for-gamer.dll)     public domain / MIT
+    https://github.com/nothings/stb
+
+Microsoft Visual C++ runtime (msvcp140*.dll, vcruntime140*.dll, concrt140.dll)
+    Redistributed under the Microsoft Visual Studio licence terms.
+
+Because FFmpeg is under GPL version 3 or later, this package as a whole can be
+redistributed under the terms of the GPL version 3 (GPL-3.0.txt).
