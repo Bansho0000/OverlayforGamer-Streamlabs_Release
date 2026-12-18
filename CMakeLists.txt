@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.28...3.30)
 
-project(overlay-for-gamer-streamlabs VERSION 0.4.0 LANGUAGES C CXX RC)
+project(overlay-for-gamer-streamlabs VERSION 0.5.0 LANGUAGES C CXX RC)
 
 # The overlay itself is the unmodified plugin DLL built in the main project.
 # This project only contains the small host app that loads it.

@@ -77,8 +77,8 @@ Open this page in a browser. No sign-in or installation is needed.
 2. Choose "Browse..." next to "Load from file (.ofg.json)" and open the
    exported file.
    (You can also start from a ready-made layout with "Load template".)
-3. Choose a "Style" (Standard or Liquid Glass) and a "Colour", then choose "OK" at
-   the bottom right. "OK" keeps the changes, "Cancel" goes back to how the tab
+3. "Style" (Standard or Liquid Glass) and "Colour" switch to the look chosen in
+   the web editor. Change them if you like, then choose "OK" at the bottom right. "OK" keeps the changes, "Cancel" goes back to how the tab
    was when you opened it. Switching tabs or closing the app without either
    keeps the changes.
 

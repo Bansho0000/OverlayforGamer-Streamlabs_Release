@@ -26,6 +26,7 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 
 #include <commctrl.h>
 #include <commdlg.h>
+#include <shellapi.h>
 #include <windowsx.h>
 
 #include <algorithm>
@@ -897,7 +898,18 @@ void PropertyPanel::on_command(HWND control, int code)
 		break;
 	case OBS_PROPERTY_BUTTON:
 		if (code == BN_CLICKED) {
-			obs_property_button_clicked(obs_properties_get(props_, row.name.c_str()), content_.source);
+			obs_property_t *p = obs_properties_get(props_, row.name.c_str());
+			if (obs_property_button_type(p) == OBS_BUTTON_URL) {
+				// A link button (the web editor): open it in the browser,
+				// as OBS does. Only https pages; this app does not connect.
+				const char *url = obs_property_button_url(p);
+				if (url && std::strncmp(url, "https://", 8) == 0) {
+					ShellExecuteW(hwnd_, L"open", widen(url).c_str(), nullptr, nullptr,
+						      SW_SHOWNORMAL);
+				}
+				break;
+			}
+			obs_property_button_clicked(p, content_.source);
 			SetTimer(hwnd_, kApplyTimer, kApplyMs, nullptr);
 		}
 		break;
