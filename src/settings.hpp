@@ -40,8 +40,9 @@ public:
 
 	void load(const std::string &path);
 
-	std::string language() const; // "auto", "ja-JP" or "en-US"
-	std::string theme() const;    // "auto", "light" or "dark"
+	std::string language() const;    // "auto", "ja-JP" or "en-US"
+	std::string theme() const;       // "auto", "light" or "dark"
+	std::string update_mode() const; // "notify", "auto" or "off"; anything else in the file counts as "notify"
 
 	// Where the window was. Returns false if that is unknown, or no longer
 	// useful because the display scaling is different now.
@@ -53,6 +54,10 @@ public:
 	static constexpr const char *kLanguage = "language";
 	static constexpr const char *kTheme = "theme";
 	static constexpr const char *kAuto = "auto";
+	static constexpr const char *kUpdateMode = "update_mode";
+	static constexpr const char *kUpdateNotify = "notify";
+	static constexpr const char *kUpdateAuto = "auto";
+	static constexpr const char *kUpdateOff = "off";
 
 private:
 	obs_data_t *data_ = nullptr;

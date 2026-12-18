@@ -30,7 +30,8 @@ class OverlaySender;
 
 // A child window that shows the picture being sent, on a checkerboard where it
 // is transparent. Draws the finished texture of the sender, nothing is drawn
-// twice.
+// twice. The mouse is handed to sources that can be used with it (OBS calls
+// this "Interact"): the plugin moves parts of a custom layout this way.
 class Preview {
 public:
 	Preview() = default;
@@ -44,7 +45,8 @@ public:
 	HWND hwnd() const { return hwnd_; }
 
 	// nullptr for nothing. Must be called before a shown sender goes away.
-	void show(const OverlaySender *sender);
+	// source: what sender draws, to give the mouse to (may be nullptr).
+	void show(const OverlaySender *sender, obs_source_t *source = nullptr);
 
 	// Costs no GPU time while not active.
 	void set_active(bool active);
@@ -54,11 +56,18 @@ private:
 	static void on_draw(void *param, uint32_t cx, uint32_t cy);
 	void draw(uint32_t cx, uint32_t cy);
 	void draw_background(uint32_t cx, uint32_t cy);
+	bool interactive() const;
+	bool to_source(LPARAM lparam, obs_mouse_event &event, WPARAM keys) const;
+	void mouse(UINT message, WPARAM wparam, LPARAM lparam);
+	void end_interaction();
 
 	HWND hwnd_ = nullptr;
 	obs_display_t *display_ = nullptr;
 	gs_texture_t *checkerboard_ = nullptr;
 	const OverlaySender *sender_ = nullptr;
+	obs_source_t *source_ = nullptr; // kept alive by the caller while shown
+	bool tracking_ = false;          // a WM_MOUSELEAVE is asked for
+	bool focused_ = false;           // the source was told it has the mouse
 };
 
 } // namespace ofgs

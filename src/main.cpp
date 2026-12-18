@@ -24,6 +24,8 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 #include "settings.hpp"
 #include "strings.hpp"
 #include "text.hpp"
+#include "update-logic.hpp"
+#include "updater.hpp"
 #include "widgets.hpp"
 
 #include <windows.h>
@@ -33,11 +35,15 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 
 #include <util/base.h>
 
+#include <cerrno>
 #include <cstdarg>
 #include <cstdio>
+#include <cwchar>
 #include <filesystem>
 #include <mutex>
+#include <optional>
 #include <string>
+#include <vector>
 
 namespace {
 
@@ -60,6 +66,60 @@ void write_log(int level, const char *format, va_list args, void *)
 	fflush(g_log);
 }
 
+// ---- command line ---------------------------------------------------------
+
+struct Options {
+	std::filesystem::path data_dir;    // development only; empty unless given
+	std::filesystem::path cleanup_dir; // left by the update that started the app
+	ofgs::UpdateOptions update;
+
+	// This process is not the app, but replaces the portable one.
+	bool apply_portable_update = false;
+	DWORD wait_pid = 0;
+	std::filesystem::path target_dir;
+	std::filesystem::path staging_root;
+};
+
+// Returns 0, which is never an app, if the text is not a process id.
+DWORD parse_pid(const wchar_t *text)
+{
+	wchar_t *end = nullptr;
+	errno = 0;
+	const DWORD pid = wcstoul(text, &end, 10);
+	return *text >= L'0' && *text <= L'9' && *end == L'\0' && errno == 0 ? pid : 0;
+}
+
+Options parse_command_line()
+{
+	Options options;
+	int argc = 0;
+	LPWSTR *argv = CommandLineToArgvW(GetCommandLineW(), &argc);
+	for (int i = 1; argv && i < argc; ++i) {
+		const std::wstring name = argv[i];
+		if (name == L"--updated") {
+			options.update.just_updated = true;
+		} else if (name == L"--apply-portable-update") {
+			options.apply_portable_update = true;
+		} else if (i + 1 == argc) {
+			break; // the others need a value
+		} else if (name == L"--data-dir") {
+			options.data_dir = argv[++i];
+		} else if (name == L"--cleanup-dir") {
+			options.cleanup_dir = argv[++i];
+		} else if (name == L"--update-endpoint") {
+			options.update.test_endpoint = argv[++i];
+		} else if (name == L"--wait-pid") {
+			options.wait_pid = parse_pid(argv[++i]);
+		} else if (name == L"--target-dir") {
+			options.target_dir = argv[++i];
+		} else if (name == L"--staging-root") {
+			options.staging_root = argv[++i];
+		}
+	}
+	LocalFree(argv);
+	return options;
+}
+
 // ---- folders --------------------------------------------------------------
 
 std::filesystem::path roaming_dir()
@@ -74,17 +134,10 @@ std::filesystem::path roaming_dir()
 }
 
 // Settings and log. Development only: --data-dir <folder> uses another one.
-std::filesystem::path data_dir()
+std::filesystem::path data_dir(const Options &options)
 {
-	std::filesystem::path dir = roaming_dir() / L"OverlayforGamer-Streamlabs";
-	int argc = 0;
-	LPWSTR *argv = CommandLineToArgvW(GetCommandLineW(), &argc);
-	for (int i = 1; argv && i + 1 < argc; ++i) {
-		if (wcscmp(argv[i], L"--data-dir") == 0) {
-			dir = argv[i + 1];
-		}
-	}
-	LocalFree(argv);
+	const std::filesystem::path dir = options.data_dir.empty() ? roaming_dir() / L"OverlayforGamer-Streamlabs"
+								   : options.data_dir;
 	std::error_code ec;
 	std::filesystem::create_directories(dir, ec);
 	return dir;
@@ -100,8 +153,16 @@ std::string plugin_config_dir()
 
 // ---- app ------------------------------------------------------------------
 
-// Returns an error message for the user, or an empty string.
-std::wstring run(HINSTANCE instance, int show_command, const std::filesystem::path &dir)
+int update_failed()
+{
+	MessageBoxW(nullptr, ofgs::text::kUpdateApplyFailed.get(), ofgs::text::kAppTitle.get(), MB_ICONERROR);
+	return 1;
+}
+
+// Returns an error message for the user, or an empty string. pending_update is
+// what to start after the app has ended, if anything.
+std::wstring run(HINSTANCE instance, int show_command, const std::filesystem::path &dir,
+		 const ofgs::UpdateOptions &update, std::optional<ofgs::PendingUpdate> &pending_update)
 {
 	const std::string settings_path = (dir / L"settings.json").generic_u8string();
 	ofgs::AppSettings app;
@@ -125,7 +186,7 @@ std::wstring run(HINSTANCE instance, int show_command, const std::filesystem::pa
 		return ofgs::text::kSendStartFailed.get();
 	}
 
-	ofgs::MainWindow window(channels, app, dir.wstring());
+	ofgs::MainWindow window(channels, app, dir.wstring(), update);
 	window.on_changed = [&] {
 		ofgs::save_settings(settings_path, channels, app);
 	};
@@ -144,6 +205,7 @@ std::wstring run(HINSTANCE instance, int show_command, const std::filesystem::pa
 		}
 	}
 	ofgs::save_settings(settings_path, channels, app);
+	pending_update = window.take_pending_update();
 	return {};
 }
 
@@ -151,6 +213,16 @@ std::wstring run(HINSTANCE instance, int show_command, const std::filesystem::pa
 
 int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show_command)
 {
+	Options options = parse_command_line();
+	if (options.apply_portable_update) {
+		if (options.wait_pid == 0) { // nobody knows whether the old app has ended
+			ofgs::set_language("auto");
+			return update_failed();
+		}
+		return ofgs::run_portable_update_applier(options.wait_pid, options.target_dir, options.staging_root,
+							 options.data_dir);
+	}
+
 	HANDLE single = CreateMutexW(nullptr, TRUE, kSingleInstance);
 	if (GetLastError() == ERROR_ALREADY_EXISTS) {
 		if (HWND running = FindWindowW(ofgs::kMainWindowClass, nullptr)) {
@@ -160,13 +232,21 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show_command)
 		return 0;
 	}
 
-	const std::filesystem::path dir = data_dir();
+	const std::filesystem::path dir = data_dir(options);
 	// Readable by others (Notepad etc.) while the app is running.
 	g_log = _wfsopen((dir / L"log.txt").c_str(), L"w", _SH_DENYWR);
 	base_set_log_handler(write_log, nullptr);
 
+	if (!options.update.test_endpoint.empty() && !ofgs::is_loopback_url(options.update.test_endpoint)) {
+		blog(LOG_WARNING, "[overlay-for-gamer] --update-endpoint ignored: it is not on this computer");
+		options.update.test_endpoint.clear();
+	}
+	// Only here: a second instance must not delete what the first one downloads.
+	ofgs::cleanup_update_files(dir, options.cleanup_dir);
+
 	ofgs::start_drawing();
-	const std::wstring error = run(instance, show_command, dir);
+	std::optional<ofgs::PendingUpdate> pending_update;
+	const std::wstring error = run(instance, show_command, dir, options.update, pending_update);
 	ofgs::stop_drawing();
 	ofgs::stop_obs();
 
@@ -177,7 +257,15 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show_command)
 	base_set_log_handler(nullptr, nullptr);
 	if (g_log) {
 		fclose(g_log);
+		g_log = nullptr;
 	}
 	CloseHandle(single);
-	return error.empty() ? 0 : 1;
+	if (!error.empty()) {
+		return 1;
+	}
+	// Last, because the update needs the files and the mutex of this app.
+	if (pending_update && !ofgs::launch_pending_update(*pending_update, options.data_dir)) {
+		return update_failed();
+	}
+	return 0;
 }

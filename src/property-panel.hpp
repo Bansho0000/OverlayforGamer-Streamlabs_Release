@@ -45,7 +45,10 @@ struct PanelContent {
 // gamepads, so settings added to the plugin appear by themselves. (The only
 // exception is the English names of skins, see strings.hpp.)
 // Handles the property types the plugin uses: info text, string list,
-// sliders, checkbox and button.
+// sliders, checkbox, button and file path.
+// Like OBS's properties window, the panel keeps one property list of a source
+// alive while it is attached: the plugin takes the destruction of the last one
+// as "the window was closed" and confirms its changes then.
 class PropertyPanel {
 public:
 	~PropertyPanel();
@@ -59,7 +62,8 @@ public:
 	// Shows only message, e.g. why there is nothing to set.
 	void detach(const std::wstring &message = {});
 
-	// Asks for the properties again right now (the language changed).
+	// Asks for the properties again right now (the language changed), or as soon
+	// as an open list is closed.
 	void reload();
 
 	// The theme changed.
@@ -85,9 +89,11 @@ private:
 		Widget widget = Widget::Button; // how control is drawn
 		RECT edit_frame = {};
 		int height = 0;
+		bool error = false; // info text: drawn as an error message
 	};
 
 	static LRESULT CALLBACK window_proc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam);
+	static void on_update_properties(void *param, calldata_t *data);
 	static LRESULT CALLBACK child_proc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam, UINT_PTR id,
 					   DWORD_PTR ref);
 	LRESULT handle(UINT message, WPARAM wparam, LPARAM lparam);
@@ -120,6 +126,7 @@ private:
 	void read_slider(const Row &row);
 	void read_edit(const Row &row);
 	void set_number(const Row &row, double value);
+	void choose_path(const Row &row);
 	void changed(const Row &row);
 
 	HWND hwnd_ = nullptr;
@@ -130,8 +137,10 @@ private:
 	int content_height_ = 0;
 	int widest_label_ = 0;
 	bool syncing_ = false;
+	bool dialog_open_ = false; // a file dialog of a path row
 
 	PanelContent content_;
+	obs_source_t *signal_source_ = nullptr; // asks for a reload through "update_properties"
 	std::wstring message_;
 	obs_data_t *settings_ = nullptr;
 	obs_properties_t *props_ = nullptr;

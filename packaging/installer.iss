@@ -1,4 +1,4 @@
-﻿; Overlay for Gamer (Streamlabs) - Windows installer (Inno Setup 6)
+; Overlay for Gamer (Streamlabs) - Windows installer (Inno Setup 6)
 ; Copyright (C) 2026 Overlay for Gamer Contributors
 ; SPDX-License-Identifier: GPL-2.0-or-later
 ;
@@ -69,3 +69,41 @@ Name: "{autodesktop}\{cm:AppTitle}"; Filename: "{app}\{#AppExe}"; Tasks: desktop
 
 [Run]
 Filename: "{app}\{#AppExe}"; Description: "{cm:LaunchProgram,{cm:AppTitle}}"; Flags: nowait postinstall skipifsilent
+; 自動アップデートのとき（src/updater.cpp の launch_pending_update が /RELAUNCH=1 を渡す）
+Filename: "{app}\{#AppExe}"; Parameters: "--updated"; Flags: nowait skipifnotsilent; Check: ShouldRelaunch
+
+[Code]
+const
+  SYNCHRONIZE = $00100000;
+
+function OpenProcess(dwDesiredAccess: DWORD; bInheritHandle: BOOL; dwProcessId: DWORD): THandle;
+  external 'OpenProcess@kernel32.dll stdcall';
+function WaitForSingleObject(hHandle: THandle; dwMilliseconds: DWORD): DWORD;
+  external 'WaitForSingleObject@kernel32.dll stdcall';
+function CloseHandle(hObject: THandle): BOOL;
+  external 'CloseHandle@kernel32.dll stdcall';
+
+// /WAITPID=<pid> のアプリが終わるのを待つ。AppMutex の確認はこの後に行われるので、
+// 15 秒で終わらなくても、動いているアプリには上書きしない。
+function InitializeSetup(): Boolean;
+var
+  Pid: Integer;
+  Proc: THandle;
+begin
+  Pid := StrToIntDef(ExpandConstant('{param:WAITPID|0}'), 0);
+  if Pid > 0 then
+  begin
+    Proc := OpenProcess(SYNCHRONIZE, False, Pid);
+    if Proc <> 0 then
+    begin
+      WaitForSingleObject(Proc, 15000);
+      CloseHandle(Proc);
+    end;
+  end;
+  Result := True;
+end;
+
+function ShouldRelaunch(): Boolean;
+begin
+  Result := ExpandConstant('{param:RELAUNCH|0}') = '1';
+end;

@@ -51,6 +51,7 @@ ULONG_PTR g_gdiplus = 0;
 struct State {
 	Widget kind;
 	int dpi;
+	bool on_field;
 	bool hot = false;
 	int hot_tab = -1;
 
@@ -322,7 +323,7 @@ void paint(HWND hwnd, HDC target, const State &state)
 	HBITMAP bitmap = CreateCompatibleBitmap(target, box.right, box.bottom);
 	HGDIOBJ old_bitmap = SelectObject(dc, bitmap);
 	HGDIOBJ old_font = SelectObject(dc, GetWindowFont(hwnd));
-	fill_rect(dc, box, palette().window);
+	fill_rect(dc, box, state.on_field ? palette().field : palette().window);
 	switch (state.kind) {
 	case Widget::Button:
 		paint_button(hwnd, dc, box, state);
@@ -433,9 +434,9 @@ void stop_drawing()
 	Gdiplus::GdiplusShutdown(g_gdiplus);
 }
 
-void set_widget(HWND control, Widget kind, int dpi)
+void set_widget(HWND control, Widget kind, int dpi, bool on_field)
 {
-	SetWindowSubclass(control, widget_proc, 1, reinterpret_cast<DWORD_PTR>(new State{kind, dpi}));
+	SetWindowSubclass(control, widget_proc, 1, reinterpret_cast<DWORD_PTR>(new State{kind, dpi, on_field}));
 	recolor_widget(control, kind);
 }
 

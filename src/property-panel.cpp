@@ -25,6 +25,7 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 #include "theme.hpp"
 
 #include <commctrl.h>
+#include <commdlg.h>
 #include <windowsx.h>
 
 #include <algorithm>
@@ -32,6 +33,7 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 #include <cstring>
 #include <cwchar>
 #include <utility>
+#include <vector>
 
 namespace ofgs {
 
@@ -45,6 +47,7 @@ constexpr UINT_PTR kReloadTimer = 3;  // fetch the property list again
 constexpr UINT kApplyMs = 120;
 constexpr UINT kRefreshMs = 250;
 constexpr UINT kReloadMs = 1500; // the plugin needs up to 1 s to find gamepads
+constexpr UINT kMsgReload = WM_APP + 1; // posted when the source asks for new properties
 
 constexpr int kMargin = 16;
 constexpr int kMinLabelWidth = 140; // grows with the longest label, up to half the panel
@@ -138,6 +141,34 @@ void fill_combo(HWND combo, obs_property_t *p)
 	}
 }
 
+// OBS writes file filters the way Qt does: "Name (*.a *.b);;All (*.*)".
+// The Windows dialog wants "Name (*.a *.b)\0*.a;*.b\0...\0".
+std::wstring dialog_filter(const char *qt_filter)
+{
+	const std::wstring all = text_of(qt_filter);
+	std::wstring out;
+	size_t start = 0;
+	while (start < all.size()) {
+		size_t end = all.find(L";;", start);
+		if (end == std::wstring::npos) {
+			end = all.size();
+		}
+		const std::wstring entry = all.substr(start, end - start);
+		const size_t open = entry.rfind(L'(');
+		const size_t close = entry.rfind(L')');
+		if (open != std::wstring::npos && close != std::wstring::npos && close > open + 1) {
+			std::wstring patterns = entry.substr(open + 1, close - open - 1);
+			std::replace(patterns.begin(), patterns.end(), L' ', L';');
+			out += entry + L'\0' + patterns + L'\0';
+		}
+		start = end + 2;
+	}
+	if (out.empty()) {
+		out = std::wstring(L"*.*") + L'\0' + L"*.*" + L'\0';
+	}
+	return out + L'\0';
+}
+
 } // namespace
 
 PropertyPanel::~PropertyPanel()
@@ -197,6 +228,13 @@ void PropertyPanel::attach(PanelContent content)
 	content_ = std::move(content);
 	settings_ = content_.settings;
 	obs_data_addref(settings_);
+	if (content_.source) {
+		// The plugin asks for this after a drag in the preview, as OBS's
+		// properties window does it. Sent on any thread.
+		signal_source_ = content_.source;
+		signal_handler_connect(obs_source_get_signal_handler(signal_source_), "update_properties",
+				       on_update_properties, this);
+	}
 	reload_properties();
 	reload_soon();
 }
@@ -209,6 +247,11 @@ void PropertyPanel::detach(const std::wstring &message)
 	}
 	KillTimer(hwnd_, kRefreshTimer);
 	KillTimer(hwnd_, kReloadTimer);
+	if (signal_source_) {
+		signal_handler_disconnect(obs_source_get_signal_handler(signal_source_), "update_properties",
+					  on_update_properties, this);
+		signal_source_ = nullptr;
+	}
 
 	syncing_ = true;
 	clear_rows();
@@ -229,7 +272,9 @@ void PropertyPanel::detach(const std::wstring &message)
 
 void PropertyPanel::reload()
 {
-	if (settings_) {
+	if (settings_ && busy()) {
+		SetTimer(hwnd_, kReloadTimer, kRefreshMs, nullptr);
+	} else if (settings_) {
 		reload_properties();
 	}
 }
@@ -272,16 +317,19 @@ void PropertyPanel::commit_edit()
 // True while replacing controls would get in the user's way.
 bool PropertyPanel::busy() const
 {
-	return std::any_of(rows_.begin(), rows_.end(), [](const Row &row) {
-		return row.type == OBS_PROPERTY_LIST && ComboBox_GetDroppedState(row.control);
-	});
+	return dialog_open_ || std::any_of(rows_.begin(), rows_.end(), [](const Row &row) {
+		       return row.type == OBS_PROPERTY_LIST && ComboBox_GetDroppedState(row.control);
+	       });
 }
 
 void PropertyPanel::reload_properties()
 {
-	obs_properties_destroy(props_);
+	// The new list first: with none left in between, the plugin would take this
+	// as a closed window and confirm the changes (and end its edit mode).
+	obs_properties_t *old = props_;
 	props_ = content_.properties();
 	refresh();
+	obs_properties_destroy(old);
 }
 
 // ---- rows -----------------------------------------------------------------
@@ -406,6 +454,7 @@ void PropertyPanel::add_row(obs_property_t *p)
 			return;
 		}
 		row.label = add_child(L"STATIC", description.c_str(), SS_NOPREFIX);
+		row.error = obs_property_text_info_type(p) == OBS_TEXT_INFO_ERROR;
 		break;
 
 	case OBS_PROPERTY_LIST:
@@ -434,6 +483,17 @@ void PropertyPanel::add_row(obs_property_t *p)
 
 	case OBS_PROPERTY_BUTTON:
 		add_control(row, Widget::Button, L"BUTTON", description.c_str(), BS_PUSHBUTTON);
+		break;
+
+	case OBS_PROPERTY_PATH:
+		if (obs_property_path_type(p) == OBS_PATH_DIRECTORY) {
+			blog(LOG_WARNING, "[overlay-for-gamer] unsupported path property: %s", row.name.c_str());
+			return;
+		}
+		// The path is used once and not kept, so there is nothing to show but
+		// the button that opens the file dialog.
+		row.label = add_child(L"STATIC", description.c_str(), kLabelStyle);
+		add_control(row, Widget::Button, L"BUTTON", text::kBrowse.get(), BS_PUSHBUTTON);
 		break;
 
 	default:
@@ -577,6 +637,12 @@ void PropertyPanel::layout()
 		case OBS_PROPERTY_BUTTON:
 			place(row.control, control_x, y,
 			      std::min(control_w, std::max(px(200), widget_width(row.control, row.widget, dpi_))),
+			      row.height);
+			break;
+		case OBS_PROPERTY_PATH:
+			place(row.label, left, y, label_w, row.height);
+			place(row.control, control_x, y,
+			      std::min(control_w, std::max(px(120), widget_width(row.control, row.widget, dpi_))),
 			      row.height);
 			break;
 		default:
@@ -758,6 +824,51 @@ void PropertyPanel::read_edit(const Row &row)
 	set_number(row, value);
 }
 
+// The file dialog of OBS's properties window, with the same filter and the
+// same result: a path with forward slashes, handed to the plugin at once.
+void PropertyPanel::choose_path(const Row &row)
+{
+	obs_property_t *p = obs_properties_get(props_, row.name.c_str());
+	if (!p) {
+		return;
+	}
+	const bool save = obs_property_path_type(p) == OBS_PATH_FILE_SAVE;
+	const std::wstring filter = dialog_filter(obs_property_path_filter(p));
+	std::wstring folder = text_of(obs_property_path_default_path(p));
+	std::replace(folder.begin(), folder.end(), L'/', L'\\');
+	const std::wstring title = text_of(obs_property_description(p));
+	const std::string name = row.name;
+
+	std::vector<wchar_t> file(32768, L'\0');
+	OPENFILENAMEW dialog = {};
+	dialog.lStructSize = sizeof(dialog);
+	dialog.hwndOwner = GetAncestor(hwnd_, GA_ROOT);
+	dialog.lpstrFilter = filter.c_str();
+	dialog.lpstrFile = file.data();
+	dialog.nMaxFile = static_cast<DWORD>(file.size());
+	dialog.lpstrInitialDir = folder.empty() ? nullptr : folder.c_str();
+	dialog.lpstrTitle = title.c_str();
+	dialog.Flags = OFN_EXPLORER | OFN_NOCHANGEDIR | OFN_HIDEREADONLY |
+		       (save ? OFN_OVERWRITEPROMPT | OFN_PATHMUSTEXIST : OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST);
+	// While it is open, timers wait instead of replacing the rows.
+	dialog_open_ = true;
+	const BOOL chosen = save ? GetSaveFileNameW(&dialog) : GetOpenFileNameW(&dialog);
+	dialog_open_ = false;
+	const Row *now = nullptr;
+	for (const Row &r : rows_) {
+		if (r.name == name) {
+			now = &r;
+		}
+	}
+	if (!chosen || !settings_ || !now) {
+		return;
+	}
+	std::wstring path = file.data();
+	std::replace(path.begin(), path.end(), L'\\', L'/');
+	obs_data_set_string(settings_, name.c_str(), narrow(path).c_str());
+	changed(*now);
+}
+
 void PropertyPanel::on_command(HWND control, int code)
 {
 	const Row *found = find_row(control);
@@ -788,6 +899,11 @@ void PropertyPanel::on_command(HWND control, int code)
 		if (code == BN_CLICKED) {
 			obs_property_button_clicked(obs_properties_get(props_, row.name.c_str()), content_.source);
 			SetTimer(hwnd_, kApplyTimer, kApplyMs, nullptr);
+		}
+		break;
+	case OBS_PROPERTY_PATH:
+		if (code == BN_CLICKED) {
+			choose_path(row);
 		}
 		break;
 	default:
@@ -867,12 +983,15 @@ LRESULT PropertyPanel::handle(UINT message, WPARAM wparam, LPARAM lparam)
 			reload_properties();
 		}
 		return 0;
+	case kMsgReload:
+		reload();
+		return 0;
 	case WM_CTLCOLORSTATIC: {
 		HDC dc = reinterpret_cast<HDC>(wparam);
 		SetTextColor(dc, palette().text);
 		for (const Row &row : rows_) {
 			if (row.type == OBS_PROPERTY_TEXT && row.label == reinterpret_cast<HWND>(lparam)) {
-				SetTextColor(dc, palette().bad);
+				SetTextColor(dc, row.error ? palette().bad : palette().quiet);
 			}
 		}
 		SetBkColor(dc, palette().window);
@@ -897,6 +1016,14 @@ LRESULT CALLBACK PropertyPanel::window_proc(HWND hwnd, UINT message, WPARAM wpar
 		return DefWindowProcW(hwnd, message, wparam, lparam);
 	}
 	return self ? self->handle(message, wparam, lparam) : DefWindowProcW(hwnd, message, wparam, lparam);
+}
+
+void PropertyPanel::on_update_properties(void *param, calldata_t *)
+{
+	auto *self = static_cast<PropertyPanel *>(param);
+	if (self->hwnd_) {
+		PostMessageW(self->hwnd_, kMsgReload, 0, 0);
+	}
 }
 
 LRESULT CALLBACK PropertyPanel::child_proc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam, UINT_PTR id,

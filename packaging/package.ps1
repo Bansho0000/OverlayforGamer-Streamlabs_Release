@@ -1,5 +1,6 @@
 ﻿# Makes the files to hand out: dist\overlay-for-gamer-streamlabs-<version>.zip
-# and ...-setup.exe. Build first (cmake --build --preset windows-x64).
+# and ...-setup.exe, and dist\SHA256SUMS.txt, which the auto update needs.
+# Build first (cmake --build --preset windows-x64).
 $ErrorActionPreference = "Stop"
 $root = (Resolve-Path "$PSScriptRoot\..").Path
 $app = "$root\build_x64\app"
@@ -7,6 +8,10 @@ $exe = "$app\OverlayForGamerStreamlabs.exe"
 if (-not (Test-Path $exe)) { throw "Not built yet: $exe" }
 $version = (Get-Item $exe).VersionInfo.ProductVersion
 $name = "overlay-for-gamer-streamlabs-$version"
+
+# Old checksums must not stay next to new files if something fails below.
+$sums = "$root\dist\SHA256SUMS.txt"
+if (Test-Path $sums) { Remove-Item $sums }
 
 # The folder the user gets. Nothing but these files: no .pdb, no logs.
 $staging = "$root\build_x64\package\OverlayForGamerStreamlabs"
@@ -51,3 +56,10 @@ if (-not $iscc) { throw "Inno Setup 6 was not found, so only the zip was made." 
 & $iscc /Q "/DAppVersion=$version" "/DStagingDir=$staging" "/DOutputDir=$root\dist" "$PSScriptRoot\installer.iss"
 if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed ($LASTEXITCODE)." }
 Write-Host "installer: $root\dist\$name-setup.exe"
+
+# The form of sha256sum: UTF-8 without BOM, LF, lower case, two spaces.
+$lines = foreach ($file in "$name-setup.exe", "$name.zip") {
+	(Get-FileHash "$root\dist\$file" -Algorithm SHA256).Hash.ToLowerInvariant() + "  $file`n"
+}
+[IO.File]::WriteAllText($sums, -join $lines, (New-Object Text.UTF8Encoding $false))
+Write-Host "checksums: $sums"

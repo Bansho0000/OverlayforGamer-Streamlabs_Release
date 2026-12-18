@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.28...3.30)
 
-project(overlay-for-gamer-streamlabs VERSION 0.1.0 LANGUAGES C CXX RC)
+project(overlay-for-gamer-streamlabs VERSION 0.4.0 LANGUAGES C CXX RC)
 
 # The overlay itself is the unmodified plugin DLL built in the main project.
 # This project only contains the small host app that loads it.
@@ -93,13 +93,18 @@ add_executable(
     src/text.hpp
     src/theme.hpp
     src/theme.cpp
+    src/update-logic.hpp
+    src/update-logic.cpp
+    src/updater.hpp
+    src/updater.cpp
     src/widgets.hpp
     src/widgets.cpp
     "${CMAKE_BINARY_DIR}/generated/app.rc"
 )
 ofg_setup_target(OverlayForGamerStreamlabs)
 target_include_directories(OverlayForGamerStreamlabs PRIVATE src data)
-target_link_libraries(OverlayForGamerStreamlabs PRIVATE libobs-sdk spoutdx comctl32 uxtheme dwmapi gdiplus)
+target_link_libraries(OverlayForGamerStreamlabs PRIVATE
+  libobs-sdk spoutdx comctl32 comdlg32 uxtheme dwmapi gdiplus winhttp bcrypt)
 target_compile_definitions(OverlayForGamerStreamlabs PRIVATE OFGS_VERSION=L"${PROJECT_VERSION}")
 set_target_properties(OverlayForGamerStreamlabs PROPERTIES
   RUNTIME_OUTPUT_DIRECTORY "${OFG_APP_DIR}$<0:>")
@@ -165,4 +170,21 @@ if(EXISTS "${CMAKE_SOURCE_DIR}/tests/receive-test.cpp")
   target_link_libraries(receive-test PRIVATE libobs-sdk)
   set_target_properties(receive-test PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/receive-test$<0:>")
+endif()
+
+# Unit tests of the auto update's decisions. No network. Run them with
+# ctest --test-dir build_x64 -C RelWithDebInfo --output-on-failure
+if(EXISTS "${CMAKE_SOURCE_DIR}/tests/updater-test.cpp")
+  enable_testing()
+  add_executable(updater-test tests/updater-test.cpp src/update-logic.hpp src/update-logic.cpp)
+  ofg_setup_target(updater-test)
+  target_include_directories(updater-test PRIVATE src)
+  target_link_libraries(updater-test PRIVATE libobs-sdk winhttp bcrypt)
+  set_target_properties(updater-test PROPERTIES
+    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/updater-test$<0:>")
+  add_dependencies(updater-test app-files)
+  add_test(NAME updater-test COMMAND updater-test)
+  # obs.dll is in the app's folder.
+  set_tests_properties(updater-test PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${OFG_APP_DIR}")
 endif()

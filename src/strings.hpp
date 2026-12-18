@@ -91,6 +91,10 @@ inline constexpr Text kTurnOnHint = {
 // controls
 inline constexpr Text kPreview = {L"プレビュー", L"Preview"};
 inline constexpr Text kNotFoundSuffix = {L"（見つかりません）", L" (not found)"};
+inline constexpr Text kBrowse = {L"参照…", L"Browse..."};
+// Below the settings of an overlay, like the buttons of OBS's properties window.
+// Cancel uses kCancelButton.
+inline constexpr Text kOkButton = {L"OK", L"OK"};
 
 // app settings
 inline constexpr Text kLanguage = {L"言語 (Language)", L"Language"};
@@ -101,6 +105,40 @@ inline constexpr Text kDark = {L"ダーク", L"Dark"};
 inline constexpr Text kOpenDataFolder = {L"設定とログのフォルダを開く", L"Open Settings and Log Folder"};
 inline constexpr Text kVersion = {L"バージョン ", L"Version "};
 inline constexpr Text kSavedAutomatically = {L"設定は自動で保存されます。", L"Settings are saved automatically."};
+inline constexpr Text kUpdateMode = {L"自動アップデート", L"Auto Update"};
+inline constexpr Text kUpdateModeNotify = {
+	L"更新を通知する（ボタンを押して更新）",
+	L"Notify me (update on button click)",
+};
+inline constexpr Text kUpdateModeAuto = {
+	L"自動でダウンロードして更新する",
+	L"Download and update automatically",
+};
+inline constexpr Text kUpdateModeOff = {L"オフ（一切通信しない）", L"Off (no internet access)"};
+inline constexpr Text kCheckUpdateNow = {L"今すぐ更新を確認", L"Check for Updates Now"};
+inline constexpr Text kUpdateStatusOff = {
+	L"自動アップデートはオフです（通信しません）。",
+	L"Auto update is off (no internet access).",
+};
+inline constexpr Text kUpdateStatusChecking = {L"更新を確認しています…", L"Checking for updates..."};
+inline constexpr Text kUpdateStatusUpToDate = {L"最新バージョンです。", L"You are using the latest version."};
+inline constexpr Text kUpdateAvailableBefore = {L"新しいバージョン ", L"Version "};
+inline constexpr Text kUpdateAvailableAfter = {L" が利用できます。", L" is available."};
+
+// update banner
+inline constexpr Text kBannerAvailableBefore = {L"新しいバージョン ", L"Version "};
+inline constexpr Text kBannerAvailableAfter = {L" が利用できます", L" is available"};
+inline constexpr Text kBannerDownloadingBefore = {L"更新をダウンロード中… ", L"Downloading update... "};
+inline constexpr Text kBannerDownloadingAfter = {L"%", L"%"};
+inline constexpr Text kBannerDownloadingUnknown = {L"更新をダウンロード中…", L"Downloading update..."};
+inline constexpr Text kBannerVerifying = {L"ダウンロードしたファイルを検証中…", L"Verifying downloaded file..."};
+inline constexpr Text kBannerApplying = {L"更新を適用するため再起動します…", L"Restarting to apply the update..."};
+inline constexpr Text kBannerUpdatedBefore = {L"バージョン ", L"Updated to version "};
+inline constexpr Text kBannerUpdatedAfter = {L" に更新しました", L""};
+inline constexpr Text kUpdateButton = {L"更新する", L"Update"};
+inline constexpr Text kLaterButton = {L"後で", L"Later"};
+inline constexpr Text kCancelButton = {L"キャンセル", L"Cancel"};
+inline constexpr Text kCloseButton = {L"閉じる", L"Close"};
 
 // errors
 inline constexpr Text kVideoFailed = {
@@ -117,6 +155,22 @@ inline constexpr Text kSendStartFailed = {
 };
 inline constexpr Text kWindowFailed = {L"画面を作れませんでした。", L"Could not create the window."};
 inline constexpr Text kLog = {L"ログ：", L"Log: "};
+inline constexpr Text kUpdateCheckFailed = {L"更新の確認に失敗しました。", L"Could not check for updates."};
+inline constexpr Text kUpdateDownloadFailed = {
+	L"更新のダウンロードに失敗しました。",
+	L"Could not download the update.",
+};
+inline constexpr Text kUpdateVerifyFailed = {
+	L"ファイルの検証に失敗したため、更新を中止しました。",
+	L"Update canceled because file verification failed.",
+};
+inline constexpr Text kUpdateApplyFailed = {L"更新の開始に失敗しました。", L"Could not start the update."};
+inline constexpr Text kUpdateNotWritable = {
+	L"アプリのあるフォルダに書き込めないため、自動更新できません。"
+	L"管理者として実行するか、インストーラー版をお使いください。",
+	L"Cannot update automatically because the app folder is not writable. "
+	L"Run as administrator or use the installer version.",
+};
 
 } // namespace text
 

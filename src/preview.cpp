@@ -23,6 +23,8 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 #include "overlay-sender.hpp"
 #include "strings.hpp"
 
+#include <windowsx.h>
+
 #include <algorithm>
 #include <cmath>
 #include <vector>
@@ -98,13 +100,117 @@ void Preview::create(HWND parent)
 	obs_display_set_enabled(display_, false);
 }
 
-void Preview::show(const OverlaySender *sender)
+void Preview::show(const OverlaySender *sender, obs_source_t *source)
 {
+	end_interaction();
 	// Returns only when no drawing is going on, so sender_ can be changed.
 	obs_display_remove_draw_callback(display_, on_draw, this);
 	sender_ = sender;
+	source_ = sender ? source : nullptr;
 	if (sender_) {
 		obs_display_add_draw_callback(display_, on_draw, this);
+	}
+}
+
+// ---- mouse ----------------------------------------------------------------
+
+bool Preview::interactive() const
+{
+	return source_ && (obs_source_get_output_flags(source_) & OBS_SOURCE_INTERACTION) != 0;
+}
+
+// Window pixels to pixels of the source, placed as draw() places the picture.
+bool Preview::to_source(LPARAM lparam, obs_mouse_event &event, WPARAM keys) const
+{
+	RECT client;
+	GetClientRect(hwnd_, &client);
+	const float w = static_cast<float>(sender_ ? sender_->width() : 0);
+	const float h = static_cast<float>(sender_ ? sender_->height() : 0);
+	const float cx = static_cast<float>(client.right);
+	const float cy = static_cast<float>(client.bottom);
+	const float room_x = cx - 2 * kMargin;
+	const float room_y = cy - 2 * kMargin;
+	if (w <= 0 || h <= 0 || room_x <= 0 || room_y <= 0) {
+		return false;
+	}
+	const float scale = std::min({1.0f, room_x / w, room_y / h});
+	const float left = std::floor((cx - w * scale) / 2);
+	const float top = std::floor((cy - h * scale) / 2);
+	event.x = static_cast<int32_t>(std::floor((static_cast<float>(GET_X_LPARAM(lparam)) - left) / scale));
+	event.y = static_cast<int32_t>(std::floor((static_cast<float>(GET_Y_LPARAM(lparam)) - top) / scale));
+	event.modifiers = 0;
+	if (keys & MK_SHIFT) {
+		event.modifiers |= INTERACT_SHIFT_KEY;
+	}
+	if (keys & MK_CONTROL) {
+		event.modifiers |= INTERACT_CONTROL_KEY;
+	}
+	if (GetKeyState(VK_MENU) < 0) {
+		event.modifiers |= INTERACT_ALT_KEY;
+	}
+	if (keys & MK_LBUTTON) {
+		event.modifiers |= INTERACT_MOUSE_LEFT;
+	}
+	if (keys & MK_MBUTTON) {
+		event.modifiers |= INTERACT_MOUSE_MIDDLE;
+	}
+	if (keys & MK_RBUTTON) {
+		event.modifiers |= INTERACT_MOUSE_RIGHT;
+	}
+	return true;
+}
+
+// Only the left button is handed over: that is all the plugin uses.
+void Preview::mouse(UINT message, WPARAM wparam, LPARAM lparam)
+{
+	if (!interactive()) {
+		return;
+	}
+	obs_mouse_event event = {};
+	if (message == WM_MOUSELEAVE) {
+		tracking_ = false;
+		if (GetCapture() != hwnd_) {
+			obs_source_send_mouse_move(source_, &event, true);
+		}
+		return;
+	}
+	if (!to_source(lparam, event, wparam)) {
+		return;
+	}
+	if (!tracking_) {
+		TRACKMOUSEEVENT track = {sizeof(track), TME_LEAVE, hwnd_, 0};
+		tracking_ = TrackMouseEvent(&track) != FALSE;
+	}
+	switch (message) {
+	case WM_LBUTTONDOWN:
+		SetCapture(hwnd_); // the drag goes on outside the preview
+		if (!focused_) {
+			focused_ = true;
+			obs_source_send_focus(source_, true);
+		}
+		obs_source_send_mouse_click(source_, &event, MOUSE_LEFT, false, 1);
+		break;
+	case WM_LBUTTONUP:
+		obs_source_send_mouse_click(source_, &event, MOUSE_LEFT, true, 1);
+		if (GetCapture() == hwnd_) {
+			ReleaseCapture();
+		}
+		break;
+	case WM_MOUSEMOVE:
+		obs_source_send_mouse_move(source_, &event, false);
+		break;
+	}
+}
+
+// The source loses the mouse: a drag stops where it is.
+void Preview::end_interaction()
+{
+	if (focused_ && source_) {
+		obs_source_send_focus(source_, false);
+	}
+	focused_ = false;
+	if (hwnd_ && GetCapture() == hwnd_) {
+		ReleaseCapture();
 	}
 }
 
@@ -186,6 +292,22 @@ LRESULT CALLBACK Preview::window_proc(HWND hwnd, UINT message, WPARAM wparam, LP
 	case WM_SIZE:
 		if (self && LOWORD(lparam) && HIWORD(lparam)) {
 			obs_display_resize(self->display_, LOWORD(lparam), HIWORD(lparam));
+		}
+		return 0;
+	case WM_LBUTTONDOWN:
+	case WM_LBUTTONUP:
+	case WM_MOUSEMOVE:
+	case WM_MOUSELEAVE:
+		if (self) {
+			self->mouse(message, wparam, lparam);
+		}
+		return 0;
+	case WM_CAPTURECHANGED: // e.g. another window took the mouse during a drag
+		if (self && reinterpret_cast<HWND>(lparam) != hwnd && self->focused_) {
+			self->focused_ = false;
+			if (self->source_) {
+				obs_source_send_focus(self->source_, false);
+			}
 		}
 		return 0;
 	case WM_DESTROY: // closed together with the main window

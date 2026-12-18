@@ -42,7 +42,8 @@ constexpr DWORD kComboStyle = CBS_DROPDOWNLIST | CBS_OWNERDRAWFIXED | CBS_HASSTR
 void start_drawing();
 void stop_drawing();
 
-void set_widget(HWND control, Widget kind, int dpi);
+// on_field: the control is on an area in the colour of fields, not of the window.
+void set_widget(HWND control, Widget kind, int dpi, bool on_field = false);
 
 // Call after the theme changed.
 void recolor_widget(HWND control, Widget kind);

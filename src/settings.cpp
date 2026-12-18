@@ -42,6 +42,7 @@ AppSettings::AppSettings() : data_(obs_data_create())
 {
 	obs_data_set_default_string(data_, kLanguage, kAuto);
 	obs_data_set_default_string(data_, kTheme, kAuto);
+	obs_data_set_default_string(data_, kUpdateMode, kUpdateNotify);
 }
 
 AppSettings::~AppSettings()
@@ -68,6 +69,12 @@ std::string AppSettings::language() const
 std::string AppSettings::theme() const
 {
 	return obs_data_get_string(data_, kTheme);
+}
+
+std::string AppSettings::update_mode() const
+{
+	const std::string mode = obs_data_get_string(data_, kUpdateMode);
+	return mode == kUpdateAuto || mode == kUpdateOff ? mode : kUpdateNotify;
 }
 
 bool AppSettings::window(RECT &box, bool &maximized, int dpi) const
