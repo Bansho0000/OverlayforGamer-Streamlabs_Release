@@ -106,7 +106,8 @@ All skins made for the OBS Studio version work here.
 1. Choose "Open Skins Folder" in this app.
    (%APPDATA%\obs-studio\plugin_config\overlay-for-gamer\skins\)
 2. Put the whole skin folder into the folder that opens.
-3. Choose "Reload Skin". The skin appears in the "Skin" list.
+3. Choose "Reload Skin". The skin appears in the "Design" and "Skin" lists.
+   For a skin pack, choose its name in "Design"; "Skin" then lists its shapes.
 
 The OBS Studio plugin uses the same folder, so skins you already use there
 are in the list without doing anything.

@@ -133,10 +133,8 @@ void fill_combo(HWND combo, obs_property_t *p)
 		}
 		items.emplace_back(std::move(name), i);
 	}
-	// The plugin sorts skins by their Japanese names.
-	if (language() != Language::Japanese && strcmp(obs_property_name(p), "skin_id") == 0) {
-		std::sort(items.begin(), items.end());
-	}
+	// Kept in the plugin's order: since 0.6.0 it lists the skins of the chosen
+	// design by shape, the same in every language.
 	for (const auto &[name, index] : items) {
 		ComboBox_SetItemData(combo, ComboBox_AddString(combo, name.c_str()), index);
 	}
